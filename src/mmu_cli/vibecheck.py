@@ -67,6 +67,11 @@ _JWT_LOCALSTORAGE_PATTERN = re.compile(
     re.IGNORECASE
 )
 
+_DEV_ENDPOINT_PATTERN = re.compile(
+    r"""\b(?:https?://(?:localhost|127\.0\.0\.1)(?::\d+)?|(?:localhost|127\.0\.0\.1):\d+)\b""",
+    re.IGNORECASE
+)
+
 
 @dataclass
 class Finding:
@@ -318,6 +323,41 @@ def check_jwt_localstorage(root: Path, code_files: list[Path]) -> Finding:
     return Finding("jwt-localstorage", "P1", "ok", "no JWT localStorage storage detected")
 
 
+def check_dev_endpoints(root: Path, code_files: list[Path]) -> Finding:
+    # Filter out test/config/mock files
+    target_files = []
+    for p in code_files:
+        name = p.name.lower()
+        parts = p.parts
+        # Skip if path contains typical test/config/mock/fixture directory names
+        if any(d in {"test", "tests", "spec", "specs", "mock", "mocks", "fixture", "fixtures"} for d in parts):
+            continue
+        # Skip if file name contains test, spec, config, mock, setup
+        if any(k in name for k in ("test", "spec", "config", "mock", "setup")):
+            continue
+        target_files.append(p)
+
+    if not target_files:
+        return Finding("dev-endpoints", "P1", "skip", "no non-test/config code files detected")
+
+    offenders: list[str] = []
+    for path in target_files:
+        text = _read(path)
+        if _DEV_ENDPOINT_PATTERN.search(text):
+            offenders.append(_rel(path, root))
+
+    if offenders:
+        return Finding(
+            check="dev-endpoints",
+            severity="P1",
+            status="warn",
+            message=f"possible hardcoded dev/localhost endpoints in {len(offenders)} file(s)",
+            hint="Use environment variables or relative paths (e.g. /api/...) instead of hardcoded dev URLs.",
+            files=sorted(set(offenders)),
+        )
+    return Finding("dev-endpoints", "P1", "ok", "no hardcoded dev/localhost endpoints detected")
+
+
 def run_vibecheck(root: Path) -> list[Finding]:
     from mmu_cli.cli import doctor_skip_paths, gather_code_files
 
@@ -335,6 +375,7 @@ def run_vibecheck(root: Path) -> list[Finding]:
     findings.append(check_debug_mode(root, code_files))
     findings.append(check_error_monitoring(root, code_files))
     findings.append(check_jwt_localstorage(root, code_files))
+    findings.append(check_dev_endpoints(root, code_files))
     return findings
 
 

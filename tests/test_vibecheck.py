@@ -175,6 +175,53 @@ class JwtLocalStorageTests(unittest.TestCase):
             self.assertEqual(finding.status, "skip")
 
 
+class DevEndpointsTests(unittest.TestCase):
+    def test_flags_localhost_with_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, "src/api.ts", 'const url = "http://localhost:3000/users";')
+            finding = vibecheck.check_dev_endpoints(root, [root / "src/api.ts"])
+            self.assertEqual(finding.status, "warn")
+            self.assertEqual(finding.check, "dev-endpoints")
+            self.assertEqual(finding.files, ["src/api.ts"])
+
+    def test_flags_localhost_with_protocol_no_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, "src/api.ts", 'const url = "https://localhost/api";')
+            finding = vibecheck.check_dev_endpoints(root, [root / "src/api.ts"])
+            self.assertEqual(finding.status, "warn")
+
+    def test_flags_127_0_0_1_with_port(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, "src/api.ts", 'const url = "127.0.0.1:8000/api";')
+            finding = vibecheck.check_dev_endpoints(root, [root / "src/api.ts"])
+            self.assertEqual(finding.status, "warn")
+
+    def test_ok_with_normal_relative_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, "src/api.ts", 'const url = "/api/v1/users";')
+            finding = vibecheck.check_dev_endpoints(root, [root / "src/api.ts"])
+            self.assertEqual(finding.status, "ok")
+
+    def test_ok_when_localhost_mentioned_in_comments_without_port_or_protocol(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, "src/api.ts", '// local development requires running on localhost first')
+            finding = vibecheck.check_dev_endpoints(root, [root / "src/api.ts"])
+            self.assertEqual(finding.status, "ok")
+
+    def test_skips_when_only_test_or_config_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, "src/api.test.ts", 'const url = "http://localhost:3000";')
+            write(root, "vite.config.ts", 'const url = "http://localhost:3000";')
+            finding = vibecheck.check_dev_endpoints(root, [root / "src/api.test.ts", root / "vite.config.ts"])
+            self.assertEqual(finding.status, "skip")
+
+
 class CommandTests(unittest.TestCase):
     def test_command_vibecheck_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
